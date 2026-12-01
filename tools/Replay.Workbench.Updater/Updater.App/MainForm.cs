@@ -18,6 +18,7 @@ internal sealed class MainForm : Form
 
     private readonly TextBox _build = new();
     private readonly TextBox _recording = new();
+    private readonly TextBox _exe = new();
     private readonly TextBox _stopAt = new();
     private readonly TextBox _diffs = new();
     private readonly CheckBox _verifyNames = new() { Text = "Cross-check names against FFXIVOpcodes", Checked = true };
@@ -87,12 +88,18 @@ internal sealed class MainForm : Form
 
     private Control BuildForm()
     {
-        var host = new Panel { Dock = DockStyle.Top, BackColor = Theme.Bg, Padding = new Padding(16, 14, 16, 6) };
+        // Width must match the form before children are anchored: a Panel starts at
+        // 200px, and docking it afterwards would stretch every right-anchored field
+        // (and push its Browse button) by the difference.
+        var host = new Panel { Dock = DockStyle.Top, BackColor = Theme.Bg, Padding = new Padding(16, 14, 16, 6), Width = ClientSize.Width };
         var y = 14;
         var labelW = TextRenderer.MeasureText("Local opcodediff diffs/", Theme.Sans).Width + 14;
         var rowH = Theme.Mono.Height + 16;
 
-        TextBox Field(string caption, string hint, TextBox box, bool browseFile, bool browseDir)
+        const string DatFilter = "FFXIV duty recording (*.dat)|*.dat|All files (*.*)|*.*";
+        const string ExeFilter = "FFXIV game client (ffxiv_dx11.exe)|ffxiv_dx11.exe|Executables (*.exe)|*.exe";
+
+        TextBox Field(string caption, string hint, TextBox box, bool browseFile, bool browseDir, string filter = DatFilter)
         {
             host.Controls.Add(new Label
             {
@@ -130,7 +137,7 @@ internal sealed class MainForm : Form
                         using var d = new OpenFileDialog
                         {
                             Title = caption,
-                            Filter = "FFXIV duty recording (*.dat)|*.dat|All files (*.*)|*.*",
+                            Filter = filter,
                         };
                         if (d.ShowDialog(this) == DialogResult.OK) box.Text = d.FileName;
                     }
@@ -150,6 +157,7 @@ internal sealed class MainForm : Form
         }
 
         Field("Game build number", "int32 at 0x10 of a .dat. Leave empty to update the chain only.", _build, false, false);
+        Field("…or the game exe", "ffxiv_dx11.exe (or its game folder) once the launcher has patched it.", _exe, true, false, ExeFilter);
         Field("…or a recording", "reads the build out of a recording made on the new patch.", _recording, true, false);
         Field("Stop at patch", "optional. Defaults to the newest diff published.", _stopAt, false, false);
         Field("Local opcodediff diffs/", "optional. Saves downloading; a sibling checkout is found automatically.", _diffs, false, true);
@@ -225,6 +233,7 @@ internal sealed class MainForm : Form
             To = Blank(_stopAt.Text),
             DiffsDir = Blank(_diffs.Text),
             FromReplay = Blank(_recording.Text),
+            FromExe = Blank(_exe.Text),
             NoOld = !_updateOld.Checked,
             VerifyNames = _verifyNames.Checked,
             MergeNewNames = _mergeNames.Checked,
@@ -239,6 +248,8 @@ internal sealed class MainForm : Form
         }
         if (o.FromReplay is not null && !File.Exists(o.FromReplay))
             throw new FatalException($"recording not found: {o.FromReplay}");
+        if (o.FromExe is not null && !File.Exists(o.FromExe) && !Directory.Exists(o.FromExe))
+            throw new FatalException($"game exe not found: {o.FromExe}");
         return o;
 
         static string? Blank(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

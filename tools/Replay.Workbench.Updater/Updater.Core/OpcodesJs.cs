@@ -86,6 +86,16 @@ public static class OpcodesJs
         return text[..start] + body + text[end..];
     }
 
+    /// <summary>The build → patch pairs as they stand, without rewriting anything.</summary>
+    public static Dictionary<int, string> ReadBuildToPatch(string text)
+    {
+        var (start, end) = LiteralBounds(text, "const BUILD_TO_PATCH");
+        var pairs = new Dictionary<int, string>();
+        foreach (Match m in Regex.Matches(text[start..end], "(\\d+)\\s*:\\s*\"([^\"]+)\""))
+            pairs[int.Parse(m.Groups[1].Value)] = m.Groups[2].Value;
+        return pairs;
+    }
+
     public static string SetLatest(string text, string patch, int build)
     {
         var n1 = 0;

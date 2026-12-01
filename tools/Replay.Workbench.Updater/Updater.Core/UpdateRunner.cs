@@ -9,6 +9,11 @@ public sealed class UpdateOptions
     public int? Build { get; set; }
     /// <summary>Read the build number out of a recording made on the new patch.</summary>
     public string? FromReplay { get; set; }
+    /// <summary>
+    /// Read the build number out of the game client (ffxiv_dx11.exe, or its game
+    /// folder / install root). Only trustworthy once the client has been patched.
+    /// </summary>
+    public string? FromExe { get; set; }
     /// <summary>Stop at this patch instead of the newest diff published.</summary>
     public string? To { get; set; }
     /// <summary>A local opcodediff diffs/ to mirror from instead of downloading.</summary>
@@ -42,8 +47,9 @@ public sealed class UpdateResult
 ///
 /// <para>Every step is idempotent and says "already current" when there is
 /// nothing to do, because the two halves of an update usually arrive on different
-/// days: opcodediff publishes the diff within hours of a patch, but the build
-/// number can only be read out of a recording made on the new client.</para>
+/// days: opcodediff publishes the diff within hours of a patch, while the build
+/// number comes from the patched client itself — its exe (see ExeProbe) or a
+/// recording made on it.</para>
 ///
 /// <para>Port of tools/update_patch.py, which stays in the tree as the oracle the
 /// port is diffed against.</para>
@@ -90,6 +96,18 @@ public static class UpdateRunner
             if (build is not null && build != probe.Build)
                 throw new FatalException($"build {build} disagrees with {o.FromReplay} (build {probe.Build})");
             build = probe.Build;
+        }
+        ExeProbe.Probe? exe = null;
+        if (!string.IsNullOrWhiteSpace(o.FromExe))
+        {
+            exe = ExeProbe.Read(o.FromExe!);
+            log($"{exe.Path}: build {exe.Build}" +
+                (exe.Stamp == default ? "" : $", built {exe.Stamp:yyyy-MM-dd HH:mm}"));
+            if (build is not null && build != exe.Build)
+                throw new FatalException(
+                    $"build {build} (from {(o.FromReplay is null ? "the build field" : "the recording")}) " +
+                    $"disagrees with the game exe (build {exe.Build})");
+            build = exe.Build;
         }
 
         // ---- 1. diffs -----------------------------------------------------
@@ -237,11 +255,31 @@ public static class UpdateRunner
 
         // ---- 4. build number ----------------------------------------------
         Section("build");
+        // An exe read before the launcher has patched the client still carries the
+        // previous build. Mapping that to the new patch would stamp every export as
+        // the old client, so skip the bump (the chain half of the update still
+        // lands) instead of throwing after earlier steps have already written.
+        if (exe is not null && build == exe.Build)
+        {
+            var known = OpcodesJs.ReadBuildToPatch(js);
+            var newestKnown = known.Count == 0 ? 0 : known.Keys.Max();
+            string? stale = null;
+            if (known.TryGetValue(exe.Build, out var mapped) && mapped != tail)
+                stale = $"build {exe.Build} is already mapped to {mapped}, not {tail}";
+            else if (!known.ContainsKey(exe.Build) && exe.Build < newestKnown)
+                stale = $"build {exe.Build} is older than the newest known build ({newestKnown} = {known[newestKnown]})";
+            if (stale is not null)
+            {
+                log($"warning: {stale} -- the game exe has not been patched to {tail} yet.");
+                log("Let the launcher finish patching, then run again with the exe.");
+                build = null;
+            }
+        }
         if (build is null)
         {
             log($"no build number given, so LATEST_PATCH stays at {OpcodesJs.ReadLatest(js)}.");
-            log("Record a replay on the new client and run again with the build number");
-            log("(or point it at that recording). Bumping LATEST_GAME_BUILD without it would");
+            log("Once the client is patched, run again with its ffxiv_dx11.exe (or a recording");
+            log("made on it, or the build number). Bumping LATEST_GAME_BUILD without it would");
             log("stamp exports with the old build, and the client refuses to load those.");
         }
         else

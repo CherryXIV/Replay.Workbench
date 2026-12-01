@@ -25,15 +25,43 @@ Fill in what you have and press **Preview**. Nothing is written until you press
 **Apply**, and Apply is disabled until a preview has run.
 
 - **Game build number** — the int32 at 0x10 of a `.dat`. Leave it empty the day
-  the diff lands; run again with it once you have a recording.
+  the diff lands; run again with it once you have one.
+- **…or the game exe** — reads the build out of `ffxiv_dx11.exe` (the exe, its
+  `game` folder, or the install root). Only use it **after the launcher has
+  patched the client**.
 - **…or a recording** — reads the build out of a `.dat` made on the new patch,
   and cross-checks the recording's own opcodes against the patch that was added.
 - **Stop at patch** / **Local opcodediff diffs/** — optional.
 
+If more than one of these is given, they must agree, or the run stops before
+writing anything.
+
 The two halves of an update usually arrive on different days: opcodediff
-publishes the diff within hours, but the build number can only be read out of a
-recording made on the new client. Every step is idempotent, so re-running is the
-expected workflow, not a recovery move.
+publishes the diff within hours, and the build number only exists once the
+client has been patched. Every step is idempotent, so re-running is the expected
+workflow, not a recovery move.
+
+### Where the exe's build number comes from
+
+The client embeds a plain-text revision tag at the start of `.data`:
+
+```
+/*****ff14******rev14363655_2026/11/25_02:18:21****…
+```
+
+The code that writes an FFXIVREPLAY header finds that tag, parses the digits
+after `rev` in base 10 and stores them at offset 0x10. So the exe's tag is the
+same number every recording made on that client carries. It has been checked on
+7.0 → 7.58h clients, and agrees with the recordings behind 7.41, 7.56h, 7.57h and
+7.58h. Pre-7.0 clients are untested.
+
+An unpatched exe still carries the previous build. If the exe's build is already
+mapped to an older patch, or is older than the newest known build, the build
+step logs a warning and skips the bump. The chain half still lands. Run it again
+once the launcher has finished.
+
+A recording is still the stronger check, because it also cross-checks the new
+patch's opcodes. The exe only settles the build number.
 
 ## Why it is a port, and how that is kept honest
 
